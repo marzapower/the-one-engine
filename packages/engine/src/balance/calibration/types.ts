@@ -36,8 +36,30 @@ export interface RunRecord {
   endMs: number;
   gain: number;
   ratePerHour: number;
+  /** Observed higher-prestige epoch, starting at zero. Absent in older reports. */
+  epoch?: number;
+  /** Gain delivered by the bot's prestige action closing this run. */
+  prestigeGain?: number;
+  /** Other earnings during this run (including passive income). */
+  otherGain?: number;
   /** Milliseconds from the run start to the first time each consumer mark held (see `SimulateOrderInput.runMarks`). */
   marks?: Record<string, number>;
+}
+
+/** Observed prestige-currency state. Decimal strings remain serializable above Number.MAX_VALUE. */
+export interface CalibrationCurrencySample {
+  tSimMs: number;
+  /** Increments when a higher prestige resets this currency or its earned counter. */
+  epoch: number;
+  amount: string;
+  /** The currency's current earned counter, which may restart at a higher prestige. */
+  earned: string;
+  /** Earnings since simulation start, accumulated across observed epochs; excludes initial earned. */
+  totalEarned: string;
+  /** Part of totalEarned delivered by observed bot prestige actions. */
+  prestigeEarned: string;
+  /** Part of totalEarned not attributed to those actions. */
+  otherEarned: string;
 }
 
 export interface OrderResult extends OrderJob {
@@ -50,6 +72,10 @@ export interface OrderResult extends OrderJob {
   horizonMs: number;
   /** When the simulation actually stopped (≤ horizonMs): an order that completes early has no data past it. */
   endedAtMs: number;
+  /** Initial, sampled, post-action and final currency observations. Absent in older reports. */
+  currencySeries?: CalibrationCurrencySample[];
+  /** Non-empty means cumulative earnings/event attribution cannot be trusted. */
+  currencySeriesIssues?: string[];
   /** The run still open when the simulation stopped, with the marks reached in it (only with `runMarks`). */
   openRun?: { startMs: number; marks: Record<string, number> };
 }

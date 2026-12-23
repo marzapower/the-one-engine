@@ -108,6 +108,15 @@ export function canTapAt(profile: PresenceProfile, tMs: number): boolean {
   return isOpen(profile, tMs - MINUTE_MS) && (isVisit(profile, tMs) || isVisit(profile, tMs - MINUTE_MS));
 }
 
+/** The first open instant at or after tMs: tMs itself when open, else the start of the next session (possibly in the next period). */
+export function nextOpenAt(profile: PresenceProfile, tMs: number): number {
+  if (isOpen(profile, tMs)) return tMs;
+  const offset = offsetIn(profile, tMs);
+  const periodStart = tMs - offset;
+  for (const session of profile.sessions) if (session.startMs > offset) return periodStart + session.startMs;
+  return periodStart + profile.periodMs + (profile.sessions[0]?.startMs ?? 0);
+}
+
 /** Total open time in [0, tMs). */
 export function openMsUntil(profile: PresenceProfile, tMs: number): number {
   if (!(tMs > 0)) return 0;
@@ -122,7 +131,7 @@ export function openMsUntil(profile: PresenceProfile, tMs: number): number {
   return periods * perPeriod + partial;
 }
 
-/** The same result with every instant mapped to open time (openMsUntil): runs (ratePerHour recomputed on open time), marks (open time from the run start), purchases, milestones, endedAtMs, horizonMs, openRun. Does not mutate the input. */
+/** The same result with every instant mapped to open time (openMsUntil), including currency observations. Does not mutate the input. Several closed-page observations can share an open-time instant; their original order is retained. */
 export function toOpenTime(result: OrderResult, profile: PresenceProfile): OrderResult {
   const open = (tMs: number): number => openMsUntil(profile, tMs);
   const marksOf = (startMs: number, marks: Record<string, number>): Record<string, number> => {
@@ -150,6 +159,7 @@ export function toOpenTime(result: OrderResult, profile: PresenceProfile): Order
     milestoneTimes: Object.fromEntries(Object.entries(result.milestoneTimes).map(([key, t]) => [key, t === null ? null : open(t)])),
     horizonMs: open(result.horizonMs),
     endedAtMs: open(result.endedAtMs),
+    ...(result.currencySeries && { currencySeries: result.currencySeries.map((sample) => ({ ...sample, tSimMs: open(sample.tSimMs) })) }),
     ...(result.openRun && { openRun: { startMs: open(result.openRun.startMs), marks: marksOf(result.openRun.startMs, result.openRun.marks) } }),
   };
 }

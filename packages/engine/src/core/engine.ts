@@ -70,6 +70,11 @@ export class Engine {
     this.services = { adapter, registry, growths: this.growths, effectTypes: this.effectTypes, logger: this.logger };
   }
 
+  /** The engine's own tick length, in ms. */
+  public getTickLength(): number {
+    return this.tickLength;
+  }
+
   public setTickLength(ms: number): void {
     assertPositiveFinite(ms, "tickLength");
     this.tickLength = ms;

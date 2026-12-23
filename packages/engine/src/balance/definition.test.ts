@@ -112,6 +112,25 @@ describe("game definition achievements", () => {
     expect(N(state.currencies[0]!.amount).toNumber()).toBe(10);
     expect(state.unlockedAchievements).toEqual(["test"]);
   });
+
+  it.each([false, true])("unlocks and applies its reward in a balance simulation (offline = %s)", (offline) => {
+    const goal: Achievement = {
+      ...milestone,
+      effects: [{ stage: 0, type: "mult", target: { kind: "producer", code: "mine", path: "produces.0.persec" }, func: { ...scaling, base: NR(1) } }],
+    };
+    const def = parseGameDefinition(baseDefinition({ achievements: [goal], producers: [mine] }));
+    const state = stateFromDefinition(def);
+    const report = runBalanceSim({
+      state,
+      bot: { id: "idle", decide: () => [] },
+      params: { durationMs: 2000, sampleIntervalMs: 500, tickLengthMs: 250 },
+      jumpTo: offline ? () => 2000 : undefined,
+    });
+    expect(report.meta.validationErrors).toEqual([]);
+    expect(state.unlockedAchievements).toEqual(["test"]);
+    expect(N(state.currencies[0]!.amount).toNumber()).toBe(30); // 10 gold in the first second, 20 after the reward.
+    expect(stateFromDefinition(def).unlockedAchievements ?? []).toEqual([]);
+  });
 });
 
 describe("resolveClickable", () => {

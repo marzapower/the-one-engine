@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { type PresenceProfile, canTapAt, isOpen, isVisit, openMsUntil, toOpenTime, validatePresence } from "./presence";
+import { currencySampleAt } from "./simulate";
 import type { OrderResult } from "./types";
 
 const MIN = 60_000;
@@ -128,7 +129,7 @@ describe("isOpen / isVisit over two days of the The One shape", () => {
     }
   });
 
-  it("a phase boundary that is not a multiple of the next rhythm restarts the rhythm at the boundary", () => {
+  it("restarts the visit interval at a phase boundary even when the new interval does not divide the start time", () => {
     const profile: PresenceProfile = {
       periodMs: H,
       sessions: [
@@ -197,6 +198,25 @@ describe("toOpenTime", () => {
   it("leaves a result without openRun without it", () => {
     const { openRun: _openRun, ...bare } = result;
     expect("openRun" in toOpenTime(bare, profile)).toBe(false);
+  });
+
+  it("maps currency observations and retains their order when closed time collapses", () => {
+    const sample = { epoch: 0, earned: "0", amount: "0", totalEarned: "0", prestigeEarned: "0", otherEarned: "0" };
+    const observed: OrderResult = {
+      ...result,
+      currencySeries: [
+        { ...sample, tSimMs: 0 },
+        { ...sample, tSimMs: 2 * H, earned: "1" },
+        { ...sample, tSimMs: 9 * H, earned: "2" },
+        { ...sample, tSimMs: 11 * H, earned: "3" },
+      ],
+      currencySeriesIssues: [],
+    };
+    const converted = toOpenTime(observed, profile);
+    expect(converted.currencySeries?.map((point) => point.tSimMs)).toEqual([0, 2 * H, 2 * H, 3 * H]);
+    expect(currencySampleAt(converted, 2 * H)?.earned).toBe("2");
+    expect(currencySampleAt(converted, 3 * H)?.earned).toBe("3");
+    expect(observed.currencySeries?.[2]?.tSimMs).toBe(9 * H);
   });
 });
 

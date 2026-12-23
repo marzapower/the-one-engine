@@ -1,3 +1,4 @@
+import { MAX_OFFLINE_MS } from "../constants";
 import { silentLogger } from "../core/di/defaults";
 import { Engine } from "../core/engine";
 import { buyProducer, buyUpgrade } from "../core/purchase";
@@ -50,6 +51,13 @@ export interface RunBalanceSimOptions {
    * at that tick, as the game recovers a closed page. Undefined = the engine's tick.
    */
   tickLengthAt?: (tSimMs: number) => number | undefined;
+  /**
+   * When given and it returns an instant past `tSimMs`, the run jumps there in
+   * one go (`simulateOffline` at `tickLengthAt(tSimMs)`, or the engine's tick),
+   * with no taps, samples or decisions in between, and decides on arrival. For
+   * stretches where nothing but production happens (a closed page).
+   */
+  jumpTo?: (tSimMs: number) => number | undefined;
 }
 
 /**
@@ -62,7 +70,7 @@ export function runBalanceSim(opts: RunBalanceSimOptions): BalanceReport {
   const params: HarnessParams = { ...DEFAULT_HARNESS_PARAMS, ...opts.params };
   const engine = opts.engine ?? new Engine(params.tickLengthMs, { time: new MockTimeProvider(params.tickLengthMs), logger: silentLogger });
   const collector = opts.collector ?? new MetricsCollector(engine);
-  const { state, bot, clickable, canTap, moves, shouldStop, redecideAfterMoves, tickLengthAt } = opts;
+  const { state, bot, clickable, canTap, moves, shouldStop, redecideAfterMoves, tickLengthAt, jumpTo } = opts;
 
   let droppedIntents = 0;
   let tSimMs = 0;
@@ -70,6 +78,20 @@ export function runBalanceSim(opts: RunBalanceSimOptions): BalanceReport {
   let nextTapMs = 0;
 
   while (tSimMs < params.durationMs) {
+    const jump = jumpTo?.(tSimMs);
+    if (jump !== undefined && jump > tSimMs) {
+      const target = Math.min(jump, params.durationMs);
+      const coarse = tickLengthAt?.(tSimMs) ?? engine.getTickLength();
+      // `simulateOffline` caps a call at 24 h: longer stretches go in slices.
+      while (tSimMs < target) {
+        const slice = Math.min(target - tSimMs, MAX_OFFLINE_MS);
+        engine.simulateOffline(state, slice, { tickLengthMs: coarse });
+        tSimMs += slice;
+      }
+      nextDecisionMs = tSimMs;
+      nextTapMs = tSimMs;
+      continue;
+    }
     const chunk = Math.min(params.sampleIntervalMs, params.durationMs - tSimMs);
     const coarse = tickLengthAt?.(tSimMs);
     if (coarse !== undefined) engine.simulateOffline(state, chunk, { tickLengthMs: coarse });
@@ -90,7 +112,7 @@ export function runBalanceSim(opts: RunBalanceSimOptions): BalanceReport {
 
         let movesApplied = 0;
         for (const intent of applied) {
-          const action = applyIntent(state, engine, intent, tSimMs, moves);
+          const action = applyBotIntent(state, engine, intent, tSimMs, moves);
           if (action) {
             collector.onAction(action, state);
             if (action.kind === "move") movesApplied++;
@@ -178,9 +200,10 @@ function applyTaps(state: GameState, engine: Engine, clickable: ResolvedClickabl
 /**
  * Single point of mutation for bot intents: never throws, unaffordable or
  * invalid intents are silently rejected (return undefined), and the caller
- * counts the drop.
+ * counts the drop. Exported for the planner, which applies the first intent
+ * of a rollout on a copy of the state before playing it forward.
  */
-function applyIntent(state: GameState, engine: Engine, intent: BotIntent, tSimMs: number, moves?: GameMove[]): SimAction | undefined {
+export function applyBotIntent(state: GameState, engine: Engine, intent: BotIntent, tSimMs: number, moves?: GameMove[]): SimAction | undefined {
   switch (intent.kind) {
     case "buyProducer":
       return applyBuyProducer(state, engine, intent.code, intent.amount, tSimMs);

@@ -242,8 +242,48 @@ away from the median, a best order far ahead at a milestone, and runs that get
 longer. Your game plugs in its own moves (`GameMove`) and runs the orders
 wherever it likes, in parallel processes too; `renderCalibrationHtml` writes a
 self-contained report. The player can be a human profile (sessions, visits,
-closed-page time) with automations as bot rules; times are then hours of active
-play, and the report adds a table with the first purchase of each upgrade.
+closed-page time) with automations as bot rules; converted times are hours with
+the page open, not hours of attention. The report adds the first purchase of each upgrade.
+
+`createPlannerPolicy` is a simulated player that reads the strategy off the
+definition instead of a script: at every visit it plays each candidate forward
+on a copy of the state (buy, spend only on the top producer, save, a game
+move, an upgrade, a prestige) and keeps the one that leaves the most prestige
+currency at the horizon, pending gain included, with a race on the primary
+currency to settle the rest. It knows the player's presence, buys the shop in
+a given order or picks it by itself, and keeps a ledger of every decision
+(`describeDecision`). `top-unlocked` waits for the highest unlocked producer;
+`save-upgrade` reserves the cost pools for a future upgrade. A reservation is
+explicit state (`initialReservation` / `reservation`) and does not silently
+disable the game's automation. `depth: 2` plans inside the rollouts too; it
+searches a restricted strategy space and does not establish an optimum.
+`simulateOrder` takes the planner through `makeBot`. Its coarse rollout defaults
+require a convergence check on the actual game before interpreting a ranking.
+
+`runExperiment` compares paid actions and explicitly labelled ablations on
+independent state copies under a portfolio of policies. It repeats every branch
+at two declared tick lengths, measures goals and refuses a confident ranking
+when their scores do not converge. Reached frontiers are ranked by observed
+time; otherwise terminal goal values are compared. Ties remain explicit, and
+the result is the best found among the supplied branches and policies. Optional
+host automation runs independently of manual decisions. The host still owns
+the definition of legal moves, presence and the objectives worth measuring.
+
+`runTrajectory` plays a longer journey with the real fixed-step engine, separate
+manual and host-automation clocks, stop goals, streaming observations and owned
+milestone checkpoints. The same `TrajectoryRuntime` contract can drive a
+candidate rollout. Work budgets end at the time actually simulated: `valid`
+does not mean the requested horizon was completed, and sub-tick residue remains
+in `unprocessedMs`. See [the trajectory API and interpretation guide](docs/trajectory.md)
+before comparing results or retaining callback states.
+
+Calibration results also expose a Decimal-string `currencySeries`, distinguishing
+earned currency in the current epoch, cumulative gains during the simulation,
+reset rewards and other gains such as passive accrual. `currencySampleAt(result,
+t)` returns the last observed sample, never extrapolates beyond the run, and
+refuses cumulative data flagged as unreliable. Bot-requested upper resets start
+a new epoch. Internal automatic prestige behaviors are conservatively flagged
+because their events are not yet fully instrumented by the calibration harness.
 
 `the-one-engine/testing` ships a fake clock, a state adapter that records every
 mutation, and a fluent `ScenarioRunner`:
