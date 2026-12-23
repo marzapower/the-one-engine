@@ -1,3 +1,4 @@
+import type { Achievement } from "./core/achievements";
 import { type Currency, type Prestige, type Producer, type Upgrade } from "./models/base";
 import type { Numerus } from "./nums";
 import type { GameRules } from "./rules";
@@ -69,6 +70,10 @@ export interface GameState {
   prestiges: Prestige[];
   /** Optional data-driven mechanics. Absent means producers, upgrades and prestiges only. */
   rules?: GameRules;
+  /** Optional catalog. Codes, not array positions, are the save contract. */
+  achievements?: Achievement[];
+  /** Durable across prestiges. Created only when a goal unlocks. */
+  unlockedAchievements?: string[];
   /** Per-prestige run clock (see `core/prestige-run.ts`). Created lazily; hosts need not save it. */
   prestigeRuns?: Record<string, PrestigeRun>;
 }

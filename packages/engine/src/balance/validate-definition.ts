@@ -5,7 +5,7 @@ import { EffectRegistry } from "../core/registries/effect";
 import { BUILT_IN_GROWTHS, GrowthRegistry } from "../core/registries/growth";
 import { type DefinitionIssue, type DefinitionIssueCode, type DefinitionRange, checkTarget, walkState } from "../core/validation";
 import type { Effect, GrowthFunction, Target } from "../models/base";
-import { ScaleOnSchema, TargetSchema } from "../models/schema";
+import { AchievementSchema, ScaleOnSchema, TargetSchema } from "../models/schema";
 import { type Decimal, type GenericNumberInput, N } from "../nums";
 import { type GameDefinition, MIN_CLICK_COOLDOWN_MS, stateFromDefinition } from "./definition";
 
@@ -63,6 +63,8 @@ const effectShape = z.object({
   func: growthFunctionShape,
 });
 
+const achievementShape = AchievementSchema.extend({ effects: z.array(effectShape).optional() });
+
 const unlockShape = z.object({
   kind: z.enum(["currency", "producer", "upgrade"]),
   code: z.string(),
@@ -93,6 +95,7 @@ const producerShape = z.object({
   capacity: z.object({ base: numberInput, factor: numberInput, decayScale: plainNumber, overflowRate: plainNumber.optional() }).optional(),
   dragExempt: z.boolean().optional(),
   unlock: unlockShape.optional(),
+  requiresAchievement: z.string().min(1).optional(),
 });
 
 const currencyShape = z.object({
@@ -135,6 +138,7 @@ const upgradeShape = z.object({
   resetsTo: numberInput.optional(),
   max: numberInput.optional(),
   unlock: unlockShape.optional(),
+  requiresAchievement: z.string().min(1).optional(),
   grantOnPurchase: z.boolean().optional(),
 });
 
@@ -168,6 +172,7 @@ const definitionShape = z.object({
   currencies: z.array(currencyShape),
   prestiges: z.array(prestigeShape),
   upgrades: z.array(upgradeShape),
+  achievements: z.array(achievementShape).optional(),
   clickable: z.object({ currencyCode: z.string().optional(), gain: plainNumber.optional(), cooldownMs: plainNumber.optional() }).optional(),
 });
 
@@ -415,6 +420,8 @@ function checkRules(def: GameDefinition, ctx: DefinitionValidationContext): Defi
     checkCurve(prestige.func, [...path, "func"], "prestige");
     checkEffects(prestige.effects, path);
   });
+
+  def.achievements?.forEach((achievement, i) => checkEffects(achievement.effects ?? [], ["achievements", i]));
 
   // --- saturation ------------------------------------------------------------
   const saturation = def.rules?.saturation;

@@ -2,6 +2,7 @@ import { MAX_CATCHUP_MS_PER_TICK, MAX_OFFLINE_MS, MOVING_AVG_WINDOW, TICK_MS_INT
 import type { Buyable, Currency, Effect, GrowthFunction, Prestige, Producer, Unlock, Upgrade } from "../models/base";
 import { Decimal, type GenericNumberInput, N, NR, type Numerus } from "../nums";
 import { type GameState, type StageMetrics } from "../state";
+import { type Achievement, type AchievementMetrics, type AchievementProgress, achievementProgress, evaluateAchievements } from "./achievements";
 import { applyPrestigeDrips, levelsAfterPrestige, runAutoPrestiges, runUpgradeAutobuyers } from "./behaviors";
 import { DefaultEffectResolver, DefaultEntityRegistry, DefaultStateAdapter, DefaultTimeProvider, consoleLogger } from "./di/defaults";
 import type { EffectResolver, EngineDependencies, EngineServices, Logger, TimeProvider } from "./di/types";
@@ -45,6 +46,8 @@ export class Engine {
   private readonly time: TimeProvider;
   private readonly effects: EffectResolver;
   private readonly onPrestigeHook?: (state: GameState, prestige: Prestige) => void;
+  private readonly achievementMetrics?: EngineDependencies["achievementMetrics"];
+  private readonly onAchievement?: EngineDependencies["onAchievement"];
   private validated = false;
 
   constructor(tickLength = TICK_MS_INTERVAL, deps?: EngineDependencies) {
@@ -57,6 +60,8 @@ export class Engine {
     this.stages = deps?.stages ?? new StageRegistry();
     this.effects = deps?.effects ?? new DefaultEffectResolver();
     this.onPrestigeHook = deps?.onPrestige;
+    this.achievementMetrics = deps?.achievementMetrics;
+    this.onAchievement = deps?.onAchievement;
 
     const registry = deps?.registry ?? new DefaultEntityRegistry();
     const adapter = deps?.state ?? new DefaultStateAdapter(registry);
@@ -232,6 +237,23 @@ export class Engine {
     return Object.entries(state.stats.stageMetrics).sort((a, b) => b[1].avgMs - a[1].avgMs);
   }
 
+  /** Explicit checkpoint for custom clocks and host actions. */
+  public evaluateAchievements(state: GameState, metrics?: AchievementMetrics): Achievement[] {
+    return this.checkAchievements(state, metrics);
+  }
+
+  /** Read live progress without unlocking anything or notifying the host. */
+  public achievementProgress(state: GameState, metrics?: AchievementMetrics): AchievementProgress[] {
+    return achievementProgress(state, metrics ?? this.achievementMetrics?.(state));
+  }
+
+  private checkAchievements(state: GameState, metrics?: AchievementMetrics, prestigeCode?: string): Achievement[] {
+    if (!state.achievements?.length) return [];
+    const earned = evaluateAchievements(state, metrics ?? this.achievementMetrics?.(state), prestigeCode);
+    for (const goal of earned) this.onAchievement?.(state, goal);
+    return earned;
+  }
+
   // --- growth & pricing -----------------------------------------------
 
   public growthValue(func: GrowthFunction, quantity: GenericNumberInput): Decimal {
@@ -309,6 +331,8 @@ export class Engine {
       return false;
     }
 
+    // A successful prestige can satisfy a condition on stock that is about to disappear.
+    if (state.achievements?.length) this.checkAchievements(state, undefined, prestige.code);
     this.services.adapter.setTargetValue(state, prestige.target, (amount) => NR(gain.add(amount)));
 
     const prestigeCurrency = this.services.registry.getByCode(state, "currency", prestige.currencyCode) as Currency | undefined;
@@ -327,6 +351,7 @@ export class Engine {
     this.applyPostPrestigeGrants(state, prestige.code, keptLevels);
     reinitPrestigeRuns(this, state, prestige.code);
 
+    if (state.achievements?.length) this.evaluateAchievements(state);
     this.onPrestigeHook?.(state, prestige);
     return true;
   }
@@ -384,7 +409,7 @@ export class Engine {
   }
 
   /** True when the entity's `unlock` gate (if any) is open. */
-  public isUnlocked(state: GameState, entity: { unlock?: Unlock }): boolean {
+  public isUnlocked(state: GameState, entity: { unlock?: Unlock; requiresAchievement?: string }): boolean {
     return isUnlocked(state, entity);
   }
 
@@ -608,6 +633,8 @@ export class Engine {
   /** Runs, in order, the prestige run clocks, the upgrade autobuyers, the prestige drips and the auto-prestige checks. */
   public runAutomation(state: GameState, elapsed: number): void {
     advancePrestigeRuns(this, state, elapsed);
+    // Check growth before automation can spend it.
+    if (state.achievements?.length) this.evaluateAchievements(state);
     runUpgradeAutobuyers(this, state);
     applyPrestigeDrips(this, state, elapsed);
     runAutoPrestiges(this, state);
@@ -635,6 +662,7 @@ export class Engine {
     }
 
     state.stats.ticks += 1;
+    if (state.achievements?.length) this.evaluateAchievements(state);
     state.stats.lastTicks.push(elapsed);
     if (state.stats.lastTicks.length > MOVING_AVG_WINDOW) state.stats.lastTicks.shift();
     state.stats.movingAvgTime = state.stats.lastTicks.reduce((a, b) => a + b, 0) / state.stats.lastTicks.length;

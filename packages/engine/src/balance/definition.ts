@@ -1,3 +1,4 @@
+import type { Achievement } from "../core/achievements";
 import type { Currency, Prestige, Producer, Upgrade } from "../models/base";
 import { NR } from "../nums";
 import type { GameRules } from "../rules";
@@ -60,6 +61,8 @@ export interface GameDefinition {
   currencies: Currency[];
   prestiges: Prestige[];
   upgrades: DefinitionUpgrade[];
+  /** Authored milestones. Which ones a player has unlocked belongs to their GameState. */
+  achievements?: Achievement[];
   /** Always-present manual action (a "tap" that gives currency). Absent = defaults (see `resolveClickable`). */
   clickable?: Clickable;
 }
@@ -122,6 +125,7 @@ export function stateFromDefinition(def: GameDefinition): GameState {
     upgrades: def.upgrades.map((u) => ({ ...u, amount: NR(0), bought: NR(0) })),
     rules: def.rules,
   };
+  if (def.achievements !== undefined) state.achievements = def.achievements;
 
   return structuredClone(state);
 }

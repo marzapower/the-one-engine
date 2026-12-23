@@ -149,23 +149,26 @@ function applyTaps(state: GameState, engine: Engine, clickable: ResolvedClickabl
 
   let minDeficit: Decimal | null = null;
   for (const producer of blockingProducers) {
+    // When every producer still needs an achievement, taps may be the only way
+    // to open the first gate, even after its sticker price has been reached.
+    if (producer.requiresAchievement && !state.unlockedAchievements?.includes(producer.requiresAchievement)) continue;
     const deficit = N(nextUnitCost(engine, producer)).sub(N(currency.amount));
     if (deficit.lte(0)) return nextTapMs; // this producer is affordable — not stuck.
     if (minDeficit === null || deficit.lt(minDeficit)) minDeficit = deficit;
   }
-  if (minDeficit === null) return nextTapMs;
 
   let updatedNextTapMs = nextTapMs;
   if (updatedNextTapMs <= tSimMs - chunk) updatedNextTapMs = tSimMs - chunk;
   if (updatedNextTapMs > tSimMs) return updatedNextTapMs;
 
   const due = Math.floor((tSimMs - updatedNextTapMs) / clickable.cooldownMs) + 1;
-  const cap = Math.ceil(minDeficit.div(clickable.gain).toNumber());
+  const cap = minDeficit === null ? due : Math.ceil(minDeficit.div(clickable.gain).toNumber());
   // A non-numeric cost (NaN) must not poison the currency and the tap clock for the rest of the run.
   if (Number.isNaN(cap)) return updatedNextTapMs;
   const n = Math.min(due, cap);
 
   currency.amount = NR(N(currency.amount).add(N(clickable.gain).mul(n)));
+  if (state.achievements?.length) engine.evaluateAchievements(state);
   updatedNextTapMs += n * clickable.cooldownMs;
   collector.onClick(tSimMs, n);
 
@@ -231,6 +234,7 @@ function applyMove(state: GameState, engine: Engine, code: string, tSimMs: numbe
   const move = moves?.find((m) => m.code === code);
   if (!move || !move.ready(state, engine)) return undefined;
   if (!move.apply(state, engine)) return undefined;
+  if (state.achievements?.length) engine.evaluateAchievements(state);
 
   return { kind: "move", code, tSimMs };
 }

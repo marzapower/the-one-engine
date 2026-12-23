@@ -174,6 +174,13 @@ An upgrade's `behaviors` are active while its level is at least 1:
 `keepLevels` keeps a fraction of levels through a reset. They run in the
 automation stage, in that order.
 
+### Achievements
+
+An optional `achievements` catalog on a state or game definition tracks
+currency, ownership, timed prestige and custom milestones. The engine saves
+earned codes in `unlockedAchievements` and can use them to open purchases or
+apply permanent effects. See [achievement rules and save migration](docs/achievements.md).
+
 ### Offline progress that runs the real rules
 
 `engine.simulateOffline(state, elapsedMs)` runs the same pipeline at a

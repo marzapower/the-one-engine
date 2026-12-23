@@ -18,8 +18,9 @@ export function findCostPool(state: GameState, code: string): Currency | Produce
   return state.currencies.find((c) => c.code === code) ?? state.producers.find((p) => p.code === code);
 }
 
-/** True when the entity has no `unlock`, or the referenced `field` is strictly above `gt`. A missing referenced entity locks. */
-export function isUnlocked(state: GameState, entity: { unlock?: Unlock }): boolean {
+/** Both optional gates must pass. A missing referenced entity locks. */
+export function isUnlocked(state: GameState, entity: { unlock?: Unlock; requiresAchievement?: string }): boolean {
+  if (entity.requiresAchievement !== undefined && !state.unlockedAchievements?.includes(entity.requiresAchievement)) return false;
   const unlock = entity.unlock;
   if (!unlock) return true;
   const list: { code: string; amount: Numerus; earned?: Numerus; bought?: Numerus }[] =
@@ -107,11 +108,13 @@ export function buyUpgrade(engine: Engine, state: GameState, code: string): bool
 
   const oldBought = N(upgrade.bought);
 
+  if (state.achievements?.length) engine.evaluateAchievements(state);
   debit(engine, state, lines);
   engine.services.adapter.setField(state, upgrade, "bought", NR(oldBought.add(1)));
   engine.services.adapter.setField(state, upgrade, "amount", NR(N(upgrade.amount).add(1)));
 
   if (upgrade.grantOnPurchase) grantOnPurchase(engine, state, upgrade, oldBought);
+  if (state.achievements?.length) engine.evaluateAchievements(state);
   return true;
 }
 
@@ -159,8 +162,10 @@ export function buyProducer(engine: Engine, state: GameState, code: string, amou
   const { block, lines } = producerCheck(engine, state, producer, amount);
   if (block !== null) return false;
 
+  if (state.achievements?.length) engine.evaluateAchievements(state);
   debit(engine, state, lines);
   engine.services.adapter.setField(state, producer, "bought", NR(N(producer.bought).add(amount)));
   engine.services.adapter.setField(state, producer, "amount", NR(N(producer.amount).add(amount)));
+  if (state.achievements?.length) engine.evaluateAchievements(state);
   return true;
 }

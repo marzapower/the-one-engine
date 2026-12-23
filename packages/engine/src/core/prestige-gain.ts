@@ -4,8 +4,9 @@
  * conversion value becomes the whole-unit amount a prestige actually grants.
  */
 import type { Currency, Effect, Prestige, PrestigeDrive } from "../models/base";
-import { type Decimal, N, type Numerus } from "../nums";
+import { type Decimal, N, NR, type Numerus } from "../nums";
 import type { GameState } from "../state";
+import { achievementEffects } from "./achievements";
 import type { EngineServices } from "./di/types";
 import { computeGrowthFunction } from "./growth";
 
@@ -30,7 +31,7 @@ export function prestigeDrive(currency: Pick<Currency, "amount" | "earned" | "dr
  * currency's `amount`), onto the currency's base value for that channel (default 1),
  * using the effect registry's `apply` so custom effect types compose correctly.
  * Same order as `collectModifiers`: stage, then the type's priority (add, mult,
- * pow), then declaration (upgrades before currencies). Shared by every currency
+ * pow), then declaration (upgrades, currencies, achievements). Shared by every currency
  * channel (`gainMult`, `dripMult`).
  */
 export function foldCurrencyChannel(state: GameState, currencyCode: string, channel: "gainMult" | "dripMult", services: EngineServices): Decimal {
@@ -44,6 +45,9 @@ export function foldCurrencyChannel(state: GameState, currencyCode: string, chan
   }
   for (const source of state.currencies) {
     for (const effect of source.effects ?? []) if (hits(effect)) entries.push({ effect, amount: source.amount });
+  }
+  if (state.achievements?.length) {
+    for (const effect of achievementEffects(state)) if (hits(effect)) entries.push({ effect, amount: NR(1) });
   }
   const priority = (effect: Effect) => services.effectTypes.lookup(effect.type)?.priority ?? 0;
   entries.sort((a, b) => a.effect.stage - b.effect.stage || priority(a.effect) - priority(b.effect));

@@ -50,6 +50,8 @@ export interface Buyable extends Ownable {
 
   /** Purchase gate (see `Unlock`). Blocks buying, not viewing. */
   unlock?: Unlock;
+  /** Permanent purchase gate, in addition to the current stock gate. */
+  requiresAchievement?: string;
 }
 
 /** An entity that a prestige can reset. */

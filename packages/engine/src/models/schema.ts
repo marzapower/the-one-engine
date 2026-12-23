@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import type { AchievementCondition } from "../core/achievements";
 import { type GenericNumberInput, N } from "../nums";
 import type { GameState } from "../state";
 
@@ -111,6 +112,28 @@ export const EffectSchema = z.object({
 });
 
 // ============================================================================
+// ACHIEVEMENT SCHEMAS
+// ============================================================================
+const comparison = { code: z.string().min(1), target: NumerusSchema, op: z.enum(["gte", "lte", "eq"]).optional() };
+export const AchievementConditionSchema: z.ZodType<AchievementCondition> = z.lazy(() =>
+  z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("currency"), ...comparison, field: z.enum(["amount", "earned"]) }),
+    z.object({ kind: z.enum(["producer", "upgrade"]), ...comparison, field: z.enum(["amount", "bought"]) }),
+    z.object({ kind: z.literal("metric"), ...comparison }),
+    z.object({ kind: z.literal("prestige"), code: comparison.code, withinMs: z.number().nonnegative().optional() }),
+    z.object({ kind: z.literal("achievement"), code: comparison.code }),
+    z.object({ kind: z.literal("count"), target: z.int().positive() }),
+    z.object({ kind: z.enum(["all", "any"]), conditions: z.array(AchievementConditionSchema).min(1) }),
+  ]),
+);
+export const AchievementSchema = z.object({
+  code: comparison.code,
+  condition: AchievementConditionSchema,
+  secret: z.boolean().optional(),
+  effects: z.array(EffectSchema).optional(),
+});
+
+// ============================================================================
 // PRODUCER SCHEMAS
 // ============================================================================
 export const ProducerTargetSchema = z.object({
@@ -150,6 +173,7 @@ export const ProducerSchema = z.object({
   capacity: ProducerCapacitySchema.optional(),
   dragExempt: z.boolean().optional(),
   unlock: UnlockSchema.optional(),
+  requiresAchievement: z.string().min(1).optional(),
 });
 
 // ============================================================================
@@ -205,6 +229,7 @@ export const UpgradeSchema = z.object({
   resetsTo: NumerusSchema.optional(),
   max: NumerusSchema.optional(),
   unlock: UnlockSchema.optional(),
+  requiresAchievement: z.string().min(1).optional(),
   grantOnPurchase: z.boolean().optional(),
 });
 
@@ -300,6 +325,11 @@ export const GameStateSchema = z.object({
   currencies: z.array(CurrencySchema),
   prestiges: z.array(PrestigeSchema),
   rules: GameRulesSchema.optional(),
+  achievements: z.array(AchievementSchema).optional(),
+  unlockedAchievements: z
+    .array(z.string().min(1))
+    .refine((codes) => new Set(codes).size === codes.length)
+    .optional(),
   prestigeRuns: z.record(z.string(), PrestigeRunSchema).optional(),
 });
 

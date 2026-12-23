@@ -1,6 +1,7 @@
 import type { Currency, Effect, Prestige, Producer, Target, Upgrade } from "../../models/base";
 import type { Decimal, Numerus } from "../../nums";
 import type { GameState } from "../../state";
+import type { Achievement, AchievementMetrics } from "../achievements";
 import type { EffectRegistry } from "../registries/effect";
 import type { GrowthRegistry } from "../registries/growth";
 import type { StageRegistry } from "../registries/stage";
@@ -100,4 +101,8 @@ export type EngineDependencies = {
   stages?: StageRegistry;
   /** Called after every prestige, whether the host or an automation behaviour triggered it. */
   onPrestige?: (state: GameState, prestige: Prestige) => void;
+  /** Custom counters for the current state, including during automatic checks. */
+  achievementMetrics?: (state: GameState) => AchievementMetrics;
+  /** Called once per newly recorded code, after the complete batch is latched. */
+  onAchievement?: (state: GameState, achievement: Achievement) => void;
 };

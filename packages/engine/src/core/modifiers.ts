@@ -1,6 +1,7 @@
 import type { Currency, Effect } from "../models/base";
 import { type Decimal, N, NR, type Numerus } from "../nums";
 import type { GameState } from "../state";
+import { achievementEffects } from "./achievements";
 import type { EngineServices } from "./di/types";
 import { computeGrowthFunction } from "./growth";
 import { prestigeDrive } from "./prestige-gain";
@@ -58,6 +59,7 @@ export function isTransientTargetPath(path: string): boolean {
  *     passive must already apply at exactly the currency's first unit)
  *   - currency effects (`Currency.effects`): the currency's `amount`
  *     (skipped if `<= 0`), collected after upgrade and prestige effects
+ *   - unlocked achievement effects: one unit, collected last
  */
 export function collectModifiers(state: GameState, services: EngineServices): Map<object, Modifier[]> {
   interface Entry {
@@ -107,6 +109,13 @@ export function collectModifiers(state: GameState, services: EngineServices): Ma
         stage: effect.stage,
         priority: services.effectTypes.lookup(effect.type)?.priority ?? 100,
       });
+    }
+  }
+
+  if (state.achievements?.length) {
+    for (const effect of achievementEffects(state)) {
+      if (isTransientTargetPath(effect.target.path)) continue;
+      entries.push({ effect, amount: NR(1), stage: effect.stage, priority: services.effectTypes.lookup(effect.type)?.priority ?? 100 });
     }
   }
 

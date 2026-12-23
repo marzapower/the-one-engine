@@ -1,6 +1,7 @@
-import type { Buyable, Effect, GrowthFunction, Target, Unlock } from "../models/base";
+import type { Buyable, Effect, GrowthFunction, Target } from "../models/base";
 import { type Decimal, type GenericNumberInput, N } from "../nums";
 import type { BootstrapReport, GameState } from "../state";
+import type { AchievementCondition } from "./achievements";
 import type { EngineServices } from "./di/types";
 import { isTransientTargetPath } from "./modifiers";
 
@@ -21,6 +22,7 @@ export type DefinitionIssueCode =
   | "unknownProducer"
   | "unknownUpgrade"
   | "unknownPrestige"
+  | "unknownAchievement"
   | "unknownGrowable"
   | "unknownCostPool"
   | "selfProduction"
@@ -139,11 +141,12 @@ export function walkState(
     issues.push(range ? { severity: "error", code, path, message, range } : { severity: "error", code, path, message });
   };
 
+  const achievementCodes = new Set<string>();
   const prestigeCodes = new Set<string>();
   const currencyCodes = new Set<string>();
 
-  const checkDuplicates = (group: "producers" | "currencies" | "upgrades" | "prestiges", label: string, seen: Set<string>): void => {
-    state[group].forEach((entity, index) => {
+  const checkDuplicates = (group: "producers" | "currencies" | "upgrades" | "prestiges" | "achievements", label: string, seen: Set<string>): void => {
+    state[group]?.forEach((entity, index) => {
       if (seen.has(entity.code)) {
         error("duplicateCode", [group, index, "code"], `Duplicate ${label} code: ${entity.code}`);
       }
@@ -154,6 +157,7 @@ export function walkState(
   checkDuplicates("currencies", "currency", currencyCodes);
   checkDuplicates("upgrades", "upgrade", new Set<string>());
   checkDuplicates("prestiges", "prestige", prestigeCodes);
+  checkDuplicates("achievements", "achievement", achievementCodes);
 
   const validateGrowthFunction = (func: GrowthFunction, context: string, path: (string | number)[]): void => {
     const def = growths.lookup(func.func);
@@ -220,7 +224,54 @@ export function walkState(
     validateGrowthFunction(effect.func, `${context} func`, [...path, "func"]);
   };
 
-  const validateUnlock = (unlock: Unlock | undefined, context: string, path: (string | number)[]): void => {
+  const validateCondition = (rule: AchievementCondition, context: string, path: (string | number)[]): void => {
+    switch (rule.kind) {
+      case "any":
+      case "all":
+        if (!rule.conditions.length) error("invalidShape", [...path, "conditions"], context + ": empty condition group");
+        rule.conditions.forEach((child, i) => validateCondition(child, context, [...path, "conditions", i]));
+        return;
+      case "achievement":
+        if (!achievementCodes.has(rule.code)) error("unknownAchievement", [...path, "code"], context + ": unknown achievement " + rule.code);
+        return;
+      case "prestige":
+        if (!prestigeCodes.has(rule.code)) error("unknownPrestige", [...path, "code"], context + ": unknown prestige " + rule.code);
+        return;
+      case "count":
+        if (!Number.isSafeInteger(rule.target) || rule.target < 1 || rule.target >= achievementCodes.size) {
+          error("outOfRange", [...path, "target"], context + ": count must be between 1 and the number of other achievements");
+        }
+        return;
+      case "currency":
+      case "producer":
+      case "upgrade": {
+        const owners = rule.kind === "currency" ? state.currencies : rule.kind === "producer" ? state.producers : state.upgrades;
+        if (!owners.some((item) => item.code === rule.code)) error(TARGET_CODE_ISSUE[rule.kind], [...path, "code"], context + ": unknown " + rule.kind + " " + rule.code);
+        break;
+      }
+    }
+    if (!toDecimal(rule.target)?.isFinite()) error("invalidNumber", [...path, "target"], context + ": expected a finite threshold");
+  };
+
+  state.achievements?.forEach((achievement, index) => {
+    const context = "Achievement " + achievement.code;
+    const path = ["achievements", index];
+    validateCondition(achievement.condition, context, [...path, "condition"]);
+    achievement.effects?.forEach((effect, i) => {
+      const effectPath = [...path, "effects", i];
+      validateEffect(effect, context, effectPath);
+      const target = effect.target;
+      const supported =
+        (target.kind === "producer" && (target.path === "resetsTo" || /^produces\.(?:\*|\d+)\.persec$/.test(target.path))) ||
+        (target.kind === "currency" && ["gainMult", "dripMult", "capacityMult", "coolingMult"].includes(target.path));
+      if (!supported) error("unresolvablePath", [...effectPath, "target", "path"], context + ": achievement effects must target a persistent modifier channel");
+    });
+  });
+
+  const validateUnlock = ({ unlock, requiresAchievement }: Buyable, context: string, path: (string | number)[]): void => {
+    if (requiresAchievement !== undefined && !achievementCodes.has(requiresAchievement)) {
+      error("unknownAchievement", [...path, "requiresAchievement"], context + ": unknown achievement " + requiresAchievement);
+    }
     if (!unlock) return;
     const owners = unlock.kind === "currency" ? state.currencies : unlock.kind === "producer" ? state.producers : state.upgrades;
     if (!owners.some((e) => e.code === unlock.code)) {
@@ -257,7 +308,7 @@ export function walkState(
 
     validateGrowthFunction(producer.scaling, `producer ${producer.code} scaling`, [...path, "scaling"]);
     validateExtraCosts(producer, `Producer ${producer.code}`, path);
-    validateUnlock(producer.unlock, `Producer ${producer.code}`, path);
+    validateUnlock(producer, `Producer ${producer.code}`, path);
 
     if (producer.capacity) {
       const capacity = producer.capacity;
@@ -294,7 +345,7 @@ export function walkState(
 
     validateGrowthFunction(upgrade.scaling, `upgrade ${upgrade.code} scaling`, [...path, "scaling"]);
     validateExtraCosts(upgrade, `Upgrade ${upgrade.code}`, path);
-    validateUnlock(upgrade.unlock, `Upgrade ${upgrade.code}`, path);
+    validateUnlock(upgrade, `Upgrade ${upgrade.code}`, path);
 
     if (upgrade.grantOnPurchase) {
       const grants = upgrade.effects.filter((e) => e.type === "add" && e.target.kind === "producer" && e.target.path === "resetsTo");

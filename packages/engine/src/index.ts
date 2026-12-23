@@ -1,6 +1,7 @@
 // ============================================================================
 // Engine
 // ============================================================================
+export { achievementProgress, evaluateAchievements, type Achievement, type AchievementCondition, type AchievementMetrics, type AchievementProgress } from "./core/achievements";
 export { Engine, type TickResult } from "./core/engine";
 
 // ============================================================================
